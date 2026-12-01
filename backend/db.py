@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +12,7 @@ from models import PRODUCT, SKELETON, STUB_MODULES, TABLES
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
-DB_PATH = DATA / "gridclear.db"
+DB_PATH = Path(os.environ.get("GRIDCLEAR_DB") or (DATA / "gridclear.db"))
 FIXTURES = ROOT / "fixtures"
 FRONTEND = ROOT / "frontend"
 
@@ -177,6 +179,17 @@ CREATE TABLE IF NOT EXISTS imbalance_assessments(
   assessment_kind TEXT NOT NULL,
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL,
+  promoted_at TEXT,
+  promoted_by TEXT,
+  FOREIGN KEY(period_id) REFERENCES delivery_periods(id)
+);
+
+CREATE TABLE IF NOT EXISTS imbalance_promotions(
+  period_id INTEGER PRIMARY KEY,
+  promoted_at TEXT NOT NULL,
+  promoted_by TEXT NOT NULL,
+  draft_count INTEGER NOT NULL,
+  formal_rows_after INTEGER NOT NULL,
   FOREIGN KEY(period_id) REFERENCES delivery_periods(id)
 );
 
@@ -385,9 +398,22 @@ def seed_gate_rows(conn: sqlite3.Connection) -> None:
         )
 
 
+def ensure_columns(conn: sqlite3.Connection) -> None:
+    """老库补列：升正时间与升正人须与正式考核行同表落账。"""
+    cols = {
+        r["name"]
+        for r in conn.execute("PRAGMA table_info(imbalance_assessments)").fetchall()
+    }
+    if "promoted_at" not in cols:
+        conn.execute("ALTER TABLE imbalance_assessments ADD COLUMN promoted_at TEXT")
+    if "promoted_by" not in cols:
+        conn.execute("ALTER TABLE imbalance_assessments ADD COLUMN promoted_by TEXT")
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        ensure_columns(conn)
         seed_users(conn)
         seed_market(conn)
         seed_participants_and_units(conn)

@@ -12,5 +12,5 @@ export const congestionView = `
       </tr>
     </tbody>
   </table>
-  <p class="hint">正式偏差考核须先完成阻塞锁定，否则整笔拒写。</p>
+  <p class="hint">正式偏差考核须先完成阻塞锁定，否则整笔拒写；影子考核草案同样须锁定后方可升正。</p>
 </section>`;

@@ -16,6 +16,25 @@
 | 阻塞锁→偏差考核 | 缺阻塞锁整笔拒写考核 | 影子考核草案 |
 | 闸门→出清演算 | 未关闸禁跑正式出清 | 试算出清不落正式封存链 |
 
+### gc-06 定稿：未锁阻塞段影子考核不得升正（甲写法）
+
+`POST /api/imbalance/promote` 采用甲写法：阻塞锁核验与草案→正式行改写
+绑在同一 SQLite `BEGIN IMMEDIATE` 事务内，未锁则事务失败、正式考核行零增。
+两路并发升正抢「考核升正互斥」`row_locks` 键，仅一路原子并入正式考核栏，
+另一路只落「考核升正争用」痕，正式考核栏不落。不得与乙写法（独立影子
+考核匣）混用。
+
+偏差考核投影口径：`assessment_kind='formal'` → `is_formal=true`（绿）；
+`draft` 且未锁 → `promotion_state=shadow / 影子草案`；`draft` 且已锁 →
+`pending_promotion / 待升正`。正式考核区绿态只认服务端 `is_formal`，
+禁止页面本地推断。
+
+```bash
+pytest tests/gc_f06_draft_promote.py tests/gc_f06_mirage_draft.py \
+       tests/gc_f06_race_draft.py tests/gc_f06_pages_smoke.py
+python scripts/race_gc_f06_draft_up.py   # 双路争用 + P6 120 路压迫
+```
+
 ## 账号
 
 | 用户名 | 密码 | 角色 |

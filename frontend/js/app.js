@@ -97,6 +97,7 @@ createApp({
     const ledger = ref([]);
     const congestionRows = ref([]);
     const imbalanceRows = ref([]);
+    const imbalanceSummary = ref({ formal: 0, shadow: 0, pending_promotion: 0 });
     const marketDays = ref([]);
     const units = ref([]);
     const participantRows = ref([]);
@@ -245,7 +246,9 @@ createApp({
       congestionRows.value = (await api.congestion()).items;
     }
     async function loadImbalance() {
-      imbalanceRows.value = (await api.imbalance()).items;
+      const data = await api.imbalance();
+      imbalanceRows.value = data.items;
+      imbalanceSummary.value = data.summary || { formal: 0, shadow: 0, pending_promotion: 0 };
     }
     async function loadCalendar() {
       marketDays.value = (await api.days()).items;
@@ -353,6 +356,17 @@ createApp({
         flashErr(e);
       }
     }
+    async function promoteShadow(pid) {
+      try {
+        const r = await api.post("/api/imbalance/promote", { period_id: pid });
+        flashOk(`影子考核草案已升正 ${r.promoted} 条`);
+        await loadImbalance();
+        await loadPeriodBoard();
+      } catch (e) {
+        flashErr(e);
+        await loadImbalance();
+      }
+    }
     async function tryScada() {
       stubErr.value = "";
       try {
@@ -401,6 +415,7 @@ createApp({
       totalEnergy,
       congestionRows,
       imbalanceRows,
+      imbalanceSummary,
       imbForm,
       marketDays,
       units,
@@ -423,6 +438,7 @@ createApp({
       barWidth,
       lockRow,
       assessFormal,
+      promoteShadow,
       tryScada,
       tryCim,
     };

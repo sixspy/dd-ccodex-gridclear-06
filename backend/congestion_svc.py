@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from auth import AuthHeader, require_dispatcher
-from db import connect, congestion_is_locked, now_iso, write_audit, write_history
+from db import connect, now_iso, write_audit, write_history
 
 router = APIRouter(tags=["congestion"])
 
@@ -39,13 +39,20 @@ def lock_congestion(period_id: int, body: LockRemarkIn, authorization: AuthHeade
             "SELECT id FROM delivery_periods WHERE id=?", (period_id,)
         ).fetchone():
             raise HTTPException(404, "交割时段不存在")
-        if congestion_is_locked(conn, period_id):
-            raise HTTPException(409, "阻塞段已锁定")
+        # 锁行缺失时补 0 值行，保证下面的条件更新有行可打。
         conn.execute(
+            "INSERT OR IGNORE INTO congestion_locks(period_id,locked) VALUES (?,0)",
+            (period_id,),
+        )
+        # 以 locked=0 为条件原子加锁：并发双锁只有一路计入变更。
+        cur = conn.execute(
             """UPDATE congestion_locks SET locked=1, locked_by=?, locked_at=?, remark=?
-               WHERE period_id=?""",
+               WHERE period_id=? AND locked=0""",
             (user, now_iso(), body.remark, period_id),
         )
+        if cur.rowcount != 1:
+            conn.rollback()
+            raise HTTPException(409, "阻塞段已锁定")
         write_history(conn, "congestion_locks", period_id, "locked", 0, 1, user)
         write_audit(conn, user, "阻塞锁定", f"period:{period_id}", {"remark": body.remark})
         conn.commit()

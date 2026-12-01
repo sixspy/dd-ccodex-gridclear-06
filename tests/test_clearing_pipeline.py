@@ -154,6 +154,43 @@ def test_settlement_draft_and_promote():
     assert promo.json()["promoted"] >= 1
 
 
+def test_gc06_unlocked_shadow_draft_never_promotes():
+    """gc-06 主链路：未锁阻塞段影子考核不得升正，正式结算升正不受牵连。"""
+    c = TestClient(app)
+    h = _auth(c)
+    pid = _first_open_period(c)
+    c.post(
+        "/api/imbalance/draft",
+        headers=h,
+        json={"period_id": pid, "assessed_mwh": 5.0, "penalty_yuan": 800.0},
+    )
+    blocked = c.post("/api/imbalance/promote", headers=h, json={"period_id": pid})
+    assert blocked.status_code == 409
+    formal_before = [
+        r
+        for r in c.get("/api/imbalance/list", headers=h).json()["items"]
+        if r["period_id"] == pid and r["assessment_kind"] == "formal"
+    ]
+    assert formal_before == []
+    # 结算链路的草案升正仍按封存快照口径工作，不与考核升正混用
+    c.post(f"/api/gates/{pid}/close", headers=h)
+    run = c.post(
+        "/api/clearings/run", headers=h, json={"period_id": pid, "run_mode": "formal"}
+    ).json()
+    c.post(f"/api/snapshots/{run['snapshot_id']}/seal", headers=h)
+    c.post(
+        "/api/settlements/draft",
+        headers=h,
+        json={
+            "period_id": pid,
+            "unit_code": "U-TH-01",
+            "energy_mwh": 4,
+            "price_yuan_mwh": 280,
+        },
+    )
+    assert c.post("/api/settlements/promote", headers=h, json={"period_id": pid}).status_code == 200
+
+
 def test_viewer_cannot_close_gate():
     c = TestClient(app)
     pid = _first_open_period(c)
